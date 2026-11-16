@@ -8,11 +8,13 @@
   },
   "scripts": {
     "dev": "ts-node-dev --respawn --transpile-only src/server.ts",
-    "build": "tsc",
+    "db:up": "docker compose up -d",
+    "build": "prisma generate && tsc",
     "start": "node dist/server.js",
     "test": "npm run build && node --test test/routes.test.cjs",
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",
+    "prisma:deploy": "prisma migrate deploy",
     "prisma:studio": "prisma studio",
     "prisma:seed": "prisma db seed"
   },

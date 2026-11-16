@@ -1,6 +1,5 @@
 import express from 'express';
 import cors from 'cors';
-import path from 'path';
 import authRoutes from './modules/auth/auth.routes';
 import ticketRoutes from './modules/tickets/ticket.routes';
 import sectorRoutes from './modules/sectors/sector.routes';
@@ -14,14 +13,16 @@ import tagRoutes from './modules/tags/tag.routes';
 import followUpRoutes from './modules/followUps/followUp.routes';
 import performanceRoutes from './modules/performance/performance.routes';
 import { errorHandler } from './middlewares/errorHandler';
+import { uploadsDir } from './modules/uploads/upload.service';
+import { env } from './config/env';
 
 const app = express();
 
-app.use(cors());
+app.use(cors({ origin: env.CORS_ORIGINS, credentials: true }));
 app.use(express.json());
 
 // Servir arquivos enviados em /uploads/*
-app.use('/uploads', express.static(path.resolve(process.cwd(), 'uploads')));
+app.use('/uploads', express.static(uploadsDir));
 
 // Health check
 app.get('/', (req, res) => {

@@ -1,0 +1,44 @@
+services:
+  - type: web
+    name: chatz-api
+    runtime: node
+    plan: 0.5c-512mb
+    region: oregon
+    rootDir: backend
+    buildCommand: npm ci && npm run build
+    preDeployCommand: npx prisma migrate deploy
+    startCommand: npm start
+    healthCheckPath: /
+    disk:
+      name: chatz-uploads
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        fromDatabase:
+          name: chatz-db
+          property: connectionString
+      - key: JWT_SECRET
+        generateValue: true
+      - key: CORS_ORIGINS
+        sync: false
+      - key: BASE_URL
+        sync: false
+      - key: UPLOADS_DIR
+        value: /var/data/uploads
+      - key: EVOLUTION_API_URL
+        sync: false
+      - key: EVOLUTION_API_KEY
+        sync: false
+      - key: EVOLUTION_INSTANCE
+        value: chatz
+
+databases:
+  - name: chatz-db
+    databaseName: chatz
+    user: chatz
+    plan: 0.1c-256mb
+    region: oregon
+    diskSizeGB: 1

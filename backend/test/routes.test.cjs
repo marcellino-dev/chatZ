@@ -1,3 +1,5 @@
+require('dotenv/config');
+
 const assert = require('node:assert/strict');
 const bcrypt = require('bcryptjs');
 const { execFileSync } = require('node:child_process');
@@ -7,16 +9,24 @@ const { after, before, test } = require('node:test');
 
 process.env.NODE_ENV = 'test';
 process.env.PORT = '0';
-const databaseFilename = `route-tests-${process.pid}.db`;
-process.env.DATABASE_URL = `file:./${databaseFilename}`;
+const testDatabaseUrl = process.env.TEST_DATABASE_URL;
+if (!testDatabaseUrl) {
+  throw new Error('Defina TEST_DATABASE_URL para um banco PostgreSQL de testes.');
+}
+const testDatabaseName = decodeURIComponent(new URL(testDatabaseUrl).pathname.slice(1));
+if (!testDatabaseName.endsWith('_test')) {
+  throw new Error('TEST_DATABASE_URL deve apontar para um banco cujo nome termina em _test.');
+}
+process.env.DATABASE_URL = testDatabaseUrl;
 process.env.JWT_SECRET = 'route-tests-secret-at-least-16-chars';
+process.env.CORS_ORIGINS = 'http://localhost:5173,https://chat-z-two.vercel.app';
 process.env.EVOLUTION_API_URL = 'http://127.0.0.1:8080';
 process.env.EVOLUTION_API_KEY = 'route-tests-key';
 
 const backendDir = path.resolve(__dirname, '..');
 execFileSync(
   process.execPath,
-  ['node_modules/prisma/build/index.js', 'migrate', 'deploy', '--schema', 'prisma/schema.prisma'],
+  ['node_modules/prisma/build/index.js', 'migrate', 'reset', '--force', '--skip-seed', '--schema', 'prisma/schema.prisma'],
   { cwd: backendDir, env: process.env, stdio: 'pipe' }
 );
 
@@ -84,10 +94,6 @@ after(async () => {
     server.close((error) => (error ? reject(error) : resolve()));
   });
   await prisma.$disconnect();
-  for (const suffix of ['', '-journal']) {
-    const databasePath = path.join(backendDir, 'prisma', `${databaseFilename}${suffix}`);
-    require('node:fs').rmSync(databasePath, { force: true });
-  }
 });
 
 const routes = [
@@ -178,6 +184,25 @@ test('all registered API routes respond with their expected access or validation
       assert.notEqual(response.status, 404);
     });
   }
+});
+
+test('CORS allows configured frontend origins and rejects unknown origins', async () => {
+  const allowedOrigin = 'https://chat-z-two.vercel.app';
+  const allowedResponse = await fetch(`${baseUrl}/`, {
+    headers: { origin: allowedOrigin },
+  });
+  assert.equal(
+    allowedResponse.headers.get('access-control-allow-origin'),
+    allowedOrigin
+  );
+
+  const rejectedResponse = await fetch(`${baseUrl}/`, {
+    headers: { origin: 'https://untrusted.invalid' },
+  });
+  assert.equal(
+    rejectedResponse.headers.get('access-control-allow-origin'),
+    null
+  );
 });
 
 test('agent performance tracks assignment periods and daily lifecycle events', async () => {

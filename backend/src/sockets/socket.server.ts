@@ -4,6 +4,7 @@ import { verifyToken } from '../utils/jwt';
 import { prisma } from '../config/prisma';
 import { hasTicketAccess } from '../modules/tickets/ticket.access';
 import { canViewTicket } from '../modules/tickets/ticket.permissions';
+import { env } from '../config/env';
 
 let io: Server | null = null;
 
@@ -13,11 +14,7 @@ let io: Server | null = null;
 export function initSocketServer(httpServer: HttpServer) {
   io = new Server(httpServer, {
     cors: {
-      origin: [
-        'http://localhost:5173',
-        'https://chat-z-two.vercel.app',
-        /\.vercel\.app$/,
-      ],
+      origin: env.CORS_ORIGINS,
       credentials: true,
     },
   });
