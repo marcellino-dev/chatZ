@@ -2965,3 +2965,442 @@ test('inactive participants are rejected and duplicates return a conflict', asyn
     error: 'Este usuário já está participando',
   });
 });
+
+// ─── Bloco 1 — Auth: cenários faltantes ────────────────────────────────────
+
+test('A04 — login com usuário inativo retorna 401', async () => {
+  const password = 'senha-inativa-123';
+  const user = await prisma.user.create({
+    data: {
+      name: 'Usuário inativo',
+      role: 'AGENT',
+      email: `inactive-login-${process.pid}-${Date.now()}@test.invalid`,
+      password: await require('bcryptjs').hash(password, 10),
+      sectorId: fixture.sector.id,
+      active: false,
+    },
+  });
+
+  const response = await fetch(`${baseUrl}/auth/login`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ email: user.email, password }),
+  });
+
+  assert.equal(response.status, 401);
+});
+
+test('A06 — login com cliente (sem senha) retorna 401', async () => {
+  const response = await fetch(`${baseUrl}/auth/login`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ email: fixture.client.email ?? '', password: 'qualquer' }),
+  });
+
+  assert.equal(response.status, 401);
+});
+
+test('A33 — token malformado retorna 401', async () => {
+  const response = await fetch(`${baseUrl}/auth/me`, {
+    headers: { authorization: 'Bearer token-invalido' },
+  });
+
+  assert.equal(response.status, 401);
+});
+
+test('A34 — sem token retorna 401', async () => {
+  const response = await fetch(`${baseUrl}/auth/me`);
+
+  assert.equal(response.status, 401);
+});
+
+test('A35 — usuário inativo com token válido retorna 401', async () => {
+  const user = await prisma.user.create({
+    data: {
+      name: 'Vai ser desativado',
+      role: 'AGENT',
+      email: `deactivate-${process.pid}-${Date.now()}@test.invalid`,
+      sectorId: fixture.sector.id,
+      active: true,
+    },
+  });
+  const token = signToken({ sub: user.id, role: 'AGENT' });
+
+  // desativar o user no banco após gerar o token
+  await prisma.user.update({ where: { id: user.id }, data: { active: false } });
+
+  const response = await fetch(`${baseUrl}/auth/me`, {
+    headers: { authorization: `Bearer ${token}` },
+  });
+
+  assert.equal(response.status, 401);
+});
+
+// ─── Bloco 1b — CRUD de usuários admin: cenários granulares ────────────────
+
+test('A25 — ADMIN cria usuário AGENT com sectorId → 201', async () => {
+  const admin = await prisma.user.create({
+    data: {
+      name: 'Admin criador A25',
+      role: 'ADMIN',
+      email: `admin-a25-${process.pid}-${Date.now()}@test.invalid`,
+    },
+  });
+  const adminToken = signToken({ sub: admin.id, role: 'ADMIN' });
+
+  const response = await fetch(`${baseUrl}/auth/users`, {
+    method: 'POST',
+    headers: {
+      authorization: `Bearer ${adminToken}`,
+      'content-type': 'application/json',
+    },
+    body: JSON.stringify({
+      name: 'Novo atendente A25',
+      email: `agent-a25-${process.pid}-${Date.now()}@test.invalid`,
+      password: 'senhasegura',
+      role: 'AGENT',
+      sectorId: fixture.sector.id,
+    }),
+  });
+
+  assert.equal(response.status, 201);
+  const created = await response.json();
+  assert.equal(created.role, 'AGENT');
+  assert.equal(created.sectorId, fixture.sector.id);
+});
+
+test('A25b — ADMIN cria usuário com e-mail duplicado → 409', async () => {
+  const admin = await prisma.user.create({
+    data: {
+      name: 'Admin criador A25b',
+      role: 'ADMIN',
+      email: `admin-a25b-${process.pid}-${Date.now()}@test.invalid`,
+    },
+  });
+  const adminToken = signToken({ sub: admin.id, role: 'ADMIN' });
+  const headers = {
+    authorization: `Bearer ${adminToken}`,
+    'content-type': 'application/json',
+  };
+  const uniqueEmail = `dup-agent-${process.pid}-${Date.now()}@test.invalid`;
+
+  // primeiro cadastro deve ter sucesso
+  const first = await fetch(`${baseUrl}/auth/users`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      name: 'Atendente original',
+      email: uniqueEmail,
+      password: 'senhasegura',
+      role: 'AGENT',
+      sectorId: fixture.sector.id,
+    }),
+  });
+  assert.equal(first.status, 201);
+
+  // segundo cadastro com mesmo e-mail deve retornar conflito
+  const second = await fetch(`${baseUrl}/auth/users`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      name: 'Atendente duplicado',
+      email: uniqueEmail,
+      password: 'outrasenha',
+      role: 'AGENT',
+      sectorId: fixture.sector.id,
+    }),
+  });
+  assert.equal(second.status, 409);
+});
+
+test('A26 — ADMIN não pode criar usuário com role ADMIN → 400', async () => {
+  const admin = await prisma.user.create({
+    data: {
+      name: 'Admin criador A26',
+      role: 'ADMIN',
+      email: `admin-a26-${process.pid}-${Date.now()}@test.invalid`,
+    },
+  });
+  const adminToken = signToken({ sub: admin.id, role: 'ADMIN' });
+
+  const response = await fetch(`${baseUrl}/auth/users`, {
+    method: 'POST',
+    headers: {
+      authorization: `Bearer ${adminToken}`,
+      'content-type': 'application/json',
+    },
+    body: JSON.stringify({
+      name: 'Segundo Admin',
+      email: `second-admin-${process.pid}-${Date.now()}@test.invalid`,
+      password: 'senhasegura',
+      role: 'ADMIN',
+    }),
+  });
+
+  assert.equal(response.status, 400);
+});
+
+test('A27 — AGENT não pode criar usuário → 403', async () => {
+  const agentToken = signToken({ sub: fixture.owner.id, role: 'AGENT' });
+
+  const response = await fetch(`${baseUrl}/auth/users`, {
+    method: 'POST',
+    headers: {
+      authorization: `Bearer ${agentToken}`,
+      'content-type': 'application/json',
+    },
+    body: JSON.stringify({
+      name: 'Atendente não autorizado',
+      email: `unauth-agent-${process.pid}-${Date.now()}@test.invalid`,
+      password: 'senhasegura',
+      role: 'AGENT',
+      sectorId: fixture.sector.id,
+    }),
+  });
+
+  assert.equal(response.status, 403);
+});
+
+test('A28 — AGENT não pode atualizar usuário → 403', async () => {
+  const agentToken = signToken({ sub: fixture.owner.id, role: 'AGENT' });
+
+  const response = await fetch(`${baseUrl}/auth/users/${fixture.otherAgent.id}`, {
+    method: 'PATCH',
+    headers: {
+      authorization: `Bearer ${agentToken}`,
+      'content-type': 'application/json',
+    },
+    body: JSON.stringify({ name: 'Nome alterado por agent' }),
+  });
+
+  assert.equal(response.status, 403);
+});
+
+test('A29 — AGENT não pode deletar usuário → 403', async () => {
+  const agentToken = signToken({ sub: fixture.owner.id, role: 'AGENT' });
+
+  const response = await fetch(`${baseUrl}/auth/users/${fixture.otherAgent.id}`, {
+    method: 'DELETE',
+    headers: { authorization: `Bearer ${agentToken}` },
+  });
+
+  assert.equal(response.status, 403);
+});
+
+test('A30 — Admin pode atualizar usuário (name, sectorId) → 200', async () => {
+  const admin = await prisma.user.create({
+    data: {
+      name: 'Admin atualizador A30',
+      role: 'ADMIN',
+      email: `admin-a30-${process.pid}-${Date.now()}@test.invalid`,
+    },
+  });
+  const target = await prisma.user.create({
+    data: {
+      name: 'Atendente alvo A30',
+      role: 'AGENT',
+      email: `target-a30-${process.pid}-${Date.now()}@test.invalid`,
+      sectorId: fixture.sector.id,
+    },
+  });
+  const adminToken = signToken({ sub: admin.id, role: 'ADMIN' });
+
+  const response = await fetch(`${baseUrl}/auth/users/${target.id}`, {
+    method: 'PATCH',
+    headers: {
+      authorization: `Bearer ${adminToken}`,
+      'content-type': 'application/json',
+    },
+    body: JSON.stringify({ name: 'Nome atualizado A30', sectorId: fixture.supportSector.id }),
+  });
+
+  assert.equal(response.status, 200);
+  const updated = await response.json();
+  assert.equal(updated.name, 'Nome atualizado A30');
+  assert.equal(updated.sectorId, fixture.supportSector.id);
+});
+
+test('A31 — Admin soft-deleta usuário (active=false) → 200', async () => {
+  const admin = await prisma.user.create({
+    data: {
+      name: 'Admin deletador A31',
+      role: 'ADMIN',
+      email: `admin-a31-${process.pid}-${Date.now()}@test.invalid`,
+    },
+  });
+  const target = await prisma.user.create({
+    data: {
+      name: 'Atendente a desativar A31',
+      role: 'AGENT',
+      email: `target-a31-${process.pid}-${Date.now()}@test.invalid`,
+      sectorId: fixture.sector.id,
+    },
+  });
+  const adminToken = signToken({ sub: admin.id, role: 'ADMIN' });
+
+  const response = await fetch(`${baseUrl}/auth/users/${target.id}`, {
+    method: 'DELETE',
+    headers: { authorization: `Bearer ${adminToken}` },
+  });
+
+  assert.equal(response.status, 200);
+  const deactivated = await prisma.user.findUnique({ where: { id: target.id } });
+  assert.equal(deactivated.active, false);
+});
+
+test('A32 — Admin não pode se auto-deletar → 400 ou 409', async () => {
+  const admin = await prisma.user.create({
+    data: {
+      name: 'Admin auto-delete A32',
+      role: 'ADMIN',
+      email: `admin-a32-${process.pid}-${Date.now()}@test.invalid`,
+    },
+  });
+  const adminToken = signToken({ sub: admin.id, role: 'ADMIN' });
+
+  const response = await fetch(`${baseUrl}/auth/users/${admin.id}`, {
+    method: 'DELETE',
+    headers: { authorization: `Bearer ${adminToken}` },
+  });
+
+  assert.ok(
+    response.status === 400 || response.status === 409,
+    `expected 400 or 409, got ${response.status}`,
+  );
+});
+
+// ─── Bloco 2 — Sectors: todos os cenários ───────────────────────────────────
+
+test('S01 — GET /sectors retorna lista → 200 com dados', async () => {
+  const agentToken = signToken({ sub: fixture.owner.id, role: 'AGENT' });
+
+  const response = await fetch(`${baseUrl}/sectors`, {
+    headers: { authorization: `Bearer ${agentToken}` },
+  });
+
+  assert.equal(response.status, 200);
+  const sectors = await response.json();
+  assert.ok(Array.isArray(sectors));
+  assert.ok(sectors.length > 0);
+});
+
+test('S02 — POST /sectors ADMIN cria setor com nome e slug → 201', async () => {
+  const admin = await prisma.user.create({
+    data: {
+      name: 'Admin criador setor S02',
+      role: 'ADMIN',
+      email: `admin-s02-${process.pid}-${Date.now()}@test.invalid`,
+    },
+  });
+  const adminToken = signToken({ sub: admin.id, role: 'ADMIN' });
+  const slug = `setor-s02-${process.pid}-${Date.now()}`;
+
+  const response = await fetch(`${baseUrl}/sectors`, {
+    method: 'POST',
+    headers: {
+      authorization: `Bearer ${adminToken}`,
+      'content-type': 'application/json',
+    },
+    body: JSON.stringify({ name: 'Setor S02', slug }),
+  });
+
+  assert.equal(response.status, 201);
+  const sector = await response.json();
+  assert.equal(sector.slug, slug);
+  assert.equal(sector.name, 'Setor S02');
+});
+
+test('S02b — POST /sectors AGENT não pode criar → 403', async () => {
+  const agentToken = signToken({ sub: fixture.owner.id, role: 'AGENT' });
+
+  const response = await fetch(`${baseUrl}/sectors`, {
+    method: 'POST',
+    headers: {
+      authorization: `Bearer ${agentToken}`,
+      'content-type': 'application/json',
+    },
+    body: JSON.stringify({ name: 'Setor não autorizado', slug: `nao-autorizado-${Date.now()}` }),
+  });
+
+  assert.equal(response.status, 403);
+});
+
+test('S03 — PATCH /sectors/:id ADMIN atualiza nome → 200', async () => {
+  const admin = await prisma.user.create({
+    data: {
+      name: 'Admin atualizador setor S03',
+      role: 'ADMIN',
+      email: `admin-s03-${process.pid}-${Date.now()}@test.invalid`,
+    },
+  });
+  const sector = await prisma.sector.create({
+    data: { name: 'Setor original S03', slug: `setor-s03-${process.pid}-${Date.now()}` },
+  });
+  const adminToken = signToken({ sub: admin.id, role: 'ADMIN' });
+
+  const response = await fetch(`${baseUrl}/sectors/${sector.id}`, {
+    method: 'PATCH',
+    headers: {
+      authorization: `Bearer ${adminToken}`,
+      'content-type': 'application/json',
+    },
+    body: JSON.stringify({ name: 'Setor atualizado S03' }),
+  });
+
+  assert.equal(response.status, 200);
+  const updated = await response.json();
+  assert.equal(updated.name, 'Setor atualizado S03');
+});
+
+test('S04 — DELETE /sectors/:id ADMIN deleta setor vazio (soft delete: active=false) → 200', async () => {
+  const admin = await prisma.user.create({
+    data: {
+      name: 'Admin deletador setor S04',
+      role: 'ADMIN',
+      email: `admin-s04-${process.pid}-${Date.now()}@test.invalid`,
+    },
+  });
+  const sector = await prisma.sector.create({
+    data: { name: 'Setor para deletar S04', slug: `setor-del-s04-${process.pid}-${Date.now()}` },
+  });
+  const adminToken = signToken({ sub: admin.id, role: 'ADMIN' });
+
+  const response = await fetch(`${baseUrl}/sectors/${sector.id}`, {
+    method: 'DELETE',
+    headers: { authorization: `Bearer ${adminToken}` },
+  });
+
+  assert.equal(response.status, 200);
+  const deleted = await prisma.sector.findUnique({ where: { id: sector.id } });
+  assert.equal(deleted.active, false);
+});
+
+test('S04b — DELETE /sectors/:id não pode deletar setor com atendentes → 409', async () => {
+  const admin = await prisma.user.create({
+    data: {
+      name: 'Admin deletador setor S04b',
+      role: 'ADMIN',
+      email: `admin-s04b-${process.pid}-${Date.now()}@test.invalid`,
+    },
+  });
+  const sector = await prisma.sector.create({
+    data: { name: 'Setor com agente S04b', slug: `setor-with-agent-${process.pid}-${Date.now()}` },
+  });
+  // adicionar um atendente ao setor para impedir a deleção
+  await prisma.user.create({
+    data: {
+      name: 'Atendente do setor S04b',
+      role: 'AGENT',
+      email: `agent-s04b-${process.pid}-${Date.now()}@test.invalid`,
+      sectorId: sector.id,
+    },
+  });
+  const adminToken = signToken({ sub: admin.id, role: 'ADMIN' });
+
+  const response = await fetch(`${baseUrl}/sectors/${sector.id}`, {
+    method: 'DELETE',
+    headers: { authorization: `Bearer ${adminToken}` },
+  });
+
+  assert.equal(response.status, 409);
+});

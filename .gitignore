@@ -87,3 +87,8 @@ coverage/
 # MISC
 # ==========================
 .eslintcache
+
+# ==========================
+# ARQUIVOS INTERNOS / QA
+# ==========================
+QA e.txt
