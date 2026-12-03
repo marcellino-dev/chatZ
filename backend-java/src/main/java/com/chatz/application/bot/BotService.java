@@ -152,6 +152,9 @@ public class BotService {
         }
         Message saved = messages.create(ticket.id(), ticket.clientId(), message, attachment);
         realtime.emitToTicket(ticket.id(), "message:new", saved);
+        realtime.emitToTicketStaff(ticket.id(), "message:new", saved);
+        realtime.emitToSector(ticket.sectorId(), "ticket:updated",
+                java.util.Map.of("id", ticket.id()));
         String reply = ticket.agentId() == null ? ALREADY_IN_ATTENDANCE : "";
         return new BotReply(reply, ticket.id());
     }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { getSocket } from '../lib/socket';
 import { useAuthStore } from '../stores/auth';
@@ -37,12 +37,43 @@ interface TicketNewPayload {
   }>;
 }
 
+interface InAppNotification {
+  id: string;
+  title: string;
+  body: string;
+  ticketId: string;
+}
+
 export function GlobalNotifications() {
   const navigate = useNavigate();
   const location = useLocation();
   const user = useAuthStore((s) => s.user);
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
   const fetchTickets = useTicketsStore((s) => s.fetchTickets);  // 🔥 STORE
+  const [notification, setNotification] = useState<InAppNotification | null>(null);
+  const notificationTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const seenMessageIdsRef = useRef(new Set<string>());
+
+  const dismissNotification = useCallback(() => {
+    if (notificationTimerRef.current) {
+      clearTimeout(notificationTimerRef.current);
+      notificationTimerRef.current = null;
+    }
+    setNotification(null);
+  }, []);
+
+  const showInAppNotification = useCallback((title: string, body: string, ticketId: string) => {
+    if (notificationTimerRef.current) clearTimeout(notificationTimerRef.current);
+    setNotification({ id: `${ticketId}-${Date.now()}`, title, body, ticketId });
+    notificationTimerRef.current = setTimeout(() => {
+      notificationTimerRef.current = null;
+      setNotification(null);
+    }, 8000);
+  }, []);
+
+  useEffect(() => () => {
+    if (notificationTimerRef.current) clearTimeout(notificationTimerRef.current);
+  }, []);
 
   const pathnameRef = useRef(location.pathname);
   useEffect(() => {
@@ -115,7 +146,12 @@ export function GlobalNotifications() {
     async function handleMessage(msg: MessageNewPayload) {
       console.log('🎯 [GlobalNotifications] message:new:', msg);
 
-      if (msg.senderId === userId) return;
+      if (msg.senderId === userId || seenMessageIdsRef.current.has(msg.id)) return;
+      seenMessageIdsRef.current.add(msg.id);
+      if (seenMessageIdsRef.current.size > 500) {
+        const oldestId = seenMessageIdsRef.current.values().next().value;
+        if (oldestId) seenMessageIdsRef.current.delete(oldestId);
+      }
 
       const currentPath = pathnameRef.current;
       const activeTicket = getActiveTicketIdFromPath(currentPath);
@@ -123,15 +159,11 @@ export function GlobalNotifications() {
       const isTabHidden = document.hidden;
       const isNotInChat = activeTicket === null;
 
-      let shouldNotify = false;
-      if (isTabHidden) shouldNotify = true;
-      else if (isNotInChat) shouldNotify = true;
-      else if (!isCurrentTicket) shouldNotify = true;
-
-      if (!shouldNotify) return;
-
-      incrementUnread();
-      incrementTicketUnread(msg.ticketId);
+      const shouldNotify = isTabHidden || isNotInChat || !isCurrentTicket;
+      if (shouldNotify) {
+        incrementUnread();
+        incrementTicketUnread(msg.ticketId);
+      }
 
       const s = useSettingsStore.getState();
       if (!s.notificationsEnabled || !s.messageNotifications) return;
@@ -141,19 +173,23 @@ export function GlobalNotifications() {
         else if (s.soundType === 'notification') playNotification();
       }
 
-      const clientName = await fetchClientName(msg.ticketId);
+      const clientName = msg.sender?.name || await fetchClientName(msg.ticketId);
       let preview = buildPreview(msg);
       if (!s.showPreview) preview = 'Nova mensagem';
       if (preview.length > 80) preview = preview.slice(0, 80) + '...';
 
-      showSystemNotification({
-        title: clientName,
-        body: preview,
-        onClick: () => {
-          window.focus();
-          navigate(`/chat/${msg.ticketId}`);
-        },
-      });
+      if (document.hidden || !document.hasFocus()) {
+        showSystemNotification({
+          title: clientName,
+          body: preview,
+          onClick: () => {
+            window.focus();
+            navigate(`/chat/${msg.ticketId}`);
+          },
+        });
+      } else {
+        showInAppNotification(clientName, preview, msg.ticketId);
+      }
     }
 
     // ==========================
@@ -210,14 +246,18 @@ export function GlobalNotifications() {
         ? `🎫 Novo atendimento: ${ticket.subject || 'Sem assunto'}`
         : '🎫 Novo atendimento na fila';
 
-      showSystemNotification({
-        title: clientName,
-        body: preview,
-        onClick: () => {
-          window.focus();
-          navigate(`/chat/${ticket.id}`);
-        },
-      });
+      if (document.hidden || !document.hasFocus()) {
+        showSystemNotification({
+          title: clientName,
+          body: preview,
+          onClick: () => {
+            window.focus();
+            navigate(`/chat/${ticket.id}`);
+          },
+        });
+      } else {
+        showInAppNotification(clientName, preview, ticket.id);
+      }
     }
 
     // 🔥 HANDLER de participante adicionado
@@ -266,15 +306,22 @@ export function GlobalNotifications() {
     function handleConnect() {
       console.log('🔌 [GlobalNotifications] Socket reconectou, re-anexando');
       attachListeners();
+      void reloadTickets();
+    }
+
+    function handleVisibilityChange() {
+      if (!document.hidden) void reloadTickets();
     }
 
     const currentSocket = getCurrentSocket();
     if (currentSocket) {
       currentSocket.on('connect', handleConnect);
     }
+    document.addEventListener('visibilitychange', handleVisibilityChange);
 
     return () => {
       console.log('🧹 [GlobalNotifications] Cleanup');
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
       const socket = getCurrentSocket();
       if (socket) {
         socket.off('message:new', handleMessage);
@@ -285,7 +332,40 @@ export function GlobalNotifications() {
         socket.off('connect', handleConnect);
       }
     };
-  }, [isAuthenticated, user?.id, navigate, reloadTickets]);
+  }, [isAuthenticated, user?.id, navigate, reloadTickets, showInAppNotification]);
 
-  return null;
+  if (!notification) return null;
+
+  return (
+    <div
+      className="fixed right-4 top-4 z-[10000] w-[min(24rem,calc(100vw-2rem))]"
+      role="status"
+      aria-live="polite"
+    >
+      <div className="flex items-start gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-2xl">
+        <button
+          type="button"
+          className="min-w-0 flex-1 text-left"
+          onClick={() => {
+            const ticketId = notification.ticketId;
+            dismissNotification();
+            navigate(`/chat/${ticketId}`);
+          }}
+        >
+          <span className="block truncate text-sm font-semibold text-slate-900">
+            {notification.title}
+          </span>
+          <span className="mt-1 block text-sm text-slate-600">{notification.body}</span>
+        </button>
+        <button
+          type="button"
+          aria-label="Fechar notificação"
+          className="rounded px-1 text-lg leading-5 text-slate-500 hover:bg-slate-100"
+          onClick={dismissNotification}
+        >
+          ×
+        </button>
+      </div>
+    </div>
+  );
 }

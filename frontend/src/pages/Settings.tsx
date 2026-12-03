@@ -772,6 +772,11 @@ function NotificationsSection({
           )}
         </div>
       </Card>
+      <p className="mb-4 text-xs text-chatz-text-muted">
+        Para alertas sobre outros aplicativos, mantenha o navegador aberto com o chatZ
+        em uma aba e permita notificações do navegador e do sistema operacional.
+        Com o navegador fechado, notificações push ainda não estão configuradas.
+      </p>
 
       <Card>
         <p className="text-xs font-semibold text-chatz-text-muted uppercase tracking-wide mb-3">Tipos de notificação</p>

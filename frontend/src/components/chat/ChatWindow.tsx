@@ -241,6 +241,7 @@ export function ChatWindow({ onToggleInfo, infoOpen }: Props) {
   // ==========================
   useEffect(() => {
     if (!id) return;
+    const ticketId = id;
     const socket = getSocket();
     if (!socket) return;
     const activeSocket = socket;
@@ -251,11 +252,20 @@ export function ChatWindow({ onToggleInfo, infoOpen }: Props) {
       activeSocket.emit('ticket:join', id);
     }
 
-    // Sempre chama, independente de estar conectado ou não
-    join();
+    function handleConnect() {
+      join();
+      void fetchMessages(ticketId);
+    }
 
-    // E re-join se reconectar
-    activeSocket.on('connect', join);
+    function handleVisibilityChange() {
+      if (document.visibilityState !== 'visible') return;
+      join();
+      void fetchMessages(ticketId);
+    }
+
+    if (activeSocket.connected) join();
+    activeSocket.on('connect', handleConnect);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
 
     function handleNew(msg: Message) {
       console.log('📩 [ChatWindow] message:new recebida:', msg);
@@ -356,7 +366,8 @@ export function ChatWindow({ onToggleInfo, infoOpen }: Props) {
     return () => {
       console.log('📌 [ChatWindow] Saindo da sala ticket:', id);
       activeSocket.emit('ticket:leave', id);
-      activeSocket.off('connect', join);
+      activeSocket.off('connect', handleConnect);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
       activeSocket.off('message:new', handleNew);
       activeSocket.off('messages:read', handleMessagesRead);
       activeSocket.off('ticket:updated', handleUpdated);
@@ -370,7 +381,7 @@ export function ChatWindow({ onToggleInfo, infoOpen }: Props) {
         activeSocket.emit('typing:stop', { ticketId: id });
       }
     };
-  }, [id, addMessage, markMessagesRead, clear, navigate, user?.id, user?.role]);
+  }, [id, addMessage, markMessagesRead, clear, fetchMessages, navigate, user?.id, user?.role]);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
