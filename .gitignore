@@ -11,6 +11,9 @@ node_modules/
 dist/
 build/
 out/
+!/backend-java/src/main/java/com/chatz/adapter/out/
+!/backend-java/src/main/java/com/chatz/adapter/out/**
+/backend-java/uploads/
 .next/
 .vite/
 
@@ -19,6 +22,7 @@ out/
 # ==========================
 .env*
 !backend/.env.example
+!backend-java/.env.example
 # ==========================
 # LOGS
 # ==========================

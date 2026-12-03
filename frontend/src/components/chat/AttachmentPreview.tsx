@@ -216,7 +216,7 @@ function getFullUrl(url: string): string {
     return url;
   }
   // Se for relativa, adiciona base do backend
-  const base = import.meta.env.VITE_API_URL || 'http://localhost:3000';
+  const base = import.meta.env.VITE_API_URL || '';
   return `${base}${url}`;
 }
 

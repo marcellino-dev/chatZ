@@ -17,10 +17,10 @@ Sistema web de atendimento ao cliente com tickets, conversas em tempo real e int
 | Camada | Tecnologias |
 |---|---|
 | Frontend | React 19, TypeScript, Vite, Tailwind CSS, Zustand, React Router, Axios, Socket.IO Client |
-| Backend | Node.js, Express 5, TypeScript, Socket.IO, Prisma ORM, Zod, JWT, bcryptjs, Multer |
+| Backend principal | Java 17, Spring Boot, JDBC, Flyway, Spring Security, JWT, BCrypt, Socket.IO |
 | Banco de dados | PostgreSQL (chatZ e Evolution API em bancos separados) |
 | Mensageria | Evolution API (WhatsApp) com PostgreSQL via Docker Compose |
-| Qualidade | Oxlint (frontend), Node Test Runner (backend) |
+| Qualidade | Maven/JUnit 5/Mockito, Oxlint (frontend), Node Test Runner (paridade legado) |
 
 > O PostgreSQL do `docker-compose` da pasta `evolution` é usado pela Evolution API. O backend chatZ tem seu próprio banco PostgreSQL.
 
@@ -28,11 +28,10 @@ Sistema web de atendimento ao cliente com tickets, conversas em tempo real e int
 
 ```
 chatZ/
-├── backend/      API Express, Socket.IO, Prisma e módulos (auth, bot, whatsapp, uploads, performance)
-│   ├── prisma/   schema.prisma e migrations
-│   └── src/
+├── backend-java/ Backend principal Spring Boot (Domain, Application, Adapters), Flyway e Docker Compose
+├── backend/      Backend Node legado, mantido temporariamente para comparação/rollback e testes de paridade
 ├── frontend/     Interface React (chat, tickets, contatos, histórico, setores, usuários, configurações)
-└── evolution/    docker-compose da Evolution API (WhatsApp)
+└── evolution/    Docker Compose da Evolution API (WhatsApp)
 ```
 
 ## Como rodar localmente
@@ -40,31 +39,37 @@ chatZ/
 ### Pré-requisitos
 
 - Node.js e npm
+- JDK 17 e Maven
 - Docker e Docker Compose
 
-### 1. Backend
+### 1. Banco e backend Java
 
-```bash
-cd backend
-npm run db:up
-npm install
-npx prisma generate
-copy .env.example .env
-npm run prisma:deploy
-npm run dev
+```powershell
+cd backend-java
+if (!(Test-Path .env)) { Copy-Item .env.example .env }
+docker compose up -d
+$env:CHTZ_PORT = "3001"
+mvn spring-boot:run
 ```
 
-O Compose do backend cria um PostgreSQL local e um banco separado `chatz_test` para os testes. Revise `.env` (especialmente `DATABASE_URL`) e troque o segredo JWT e a chave da Evolution API.
+Flyway cria o schema em bancos novos e aplica baseline aos bancos existentes. O
+Compose Java reutiliza o volume `backend_chatz_postgres_data`; não use
+`docker compose down -v` se quiser preservar o banco. Se o Compose Node ainda
+estiver usando a porta `5434`, pare-o sem remover o volume antes de iniciar o
+Compose Java. Revise `.env`, especialmente `DATABASE_URL`, `JWT_SECRET` e a
+chave da Evolution.
 
 ### 2. Frontend
 
-```bash
+```powershell
 cd frontend
 npm install
 npm run dev
 ```
 
-A interface fica disponível em `http://localhost:5173`.
+A interface fica disponível em `http://localhost:5173`. Em desenvolvimento, o
+proxy Vite envia API e uploads para Java na porta `3001`; Socket.IO usa `3002`.
+Para um backend remoto, configure `VITE_API_URL` e `VITE_SOCKET_URL`.
 
 ### 3. Evolution API (WhatsApp)
 
@@ -73,17 +78,24 @@ cd evolution
 docker compose up -d
 ```
 
-Depois, conecte o número de WhatsApp pela Evolution API e aponte o webhook para o backend.
+Depois, conecte o número de WhatsApp pela Evolution API e configure a instância
+`chatz` para enviar `MESSAGES_UPSERT` a
+`http://host.docker.internal:3001/whatsapp/webhook`.
 
-## Deploy do backend no Render
+## Deploy no Render e Vercel
 
-O arquivo [`render.yaml`](./render.yaml) define o Web Service, o PostgreSQL gerenciado, as migrações no pre-deploy e um disco persistente para anexos. No dashboard do Render, crie um Blueprint apontando para a raiz deste repositório e informe os valores solicitados:
+O arquivo [`render.yaml`](./render.yaml) define o backend Java em Docker, o
+PostgreSQL gerenciado e um disco persistente para anexos. Flyway executa as
+migrações na inicialização; Nginx encaminha HTTP para Spring Boot e
+`/socket.io` para o servidor Socket.IO. No dashboard do Render, crie um
+Blueprint apontando para a raiz deste repositório e informe:
 
 - `CORS_ORIGINS`: URL exata do frontend publicado (e outras origens necessárias), separadas por vírgula.
 - `BASE_URL`: URL pública `https://...onrender.com` do backend.
-- `EVOLUTION_API_URL`, `EVOLUTION_API_KEY` e `EVOLUTION_INSTANCE`: instância Evolution API acessível pela internet. O `localhost:8080` do ambiente local não funciona no Render.
+- `EVOLUTION_API_URL`, `EVOLUTION_API_KEY` e `EVOLUTION_INSTANCE`: instância Evolution API acessível pela internet. O `localhost:8080` local não funciona no Render.
 
-O serviço e o disco persistente exigem um plano pago do Render; mantenha uma instância do backend porque os arquivos ficam nesse volume. O Postgres da Evolution API é independente do Postgres do chatZ. Não execute `prisma:seed` em produção: o seed apaga dados operacionais antes de criar registros de demonstração.
+O serviço e o disco persistente exigem plano compatível com o Render. O
+PostgreSQL da Evolution API é independente do PostgreSQL do chatZ.
 
 Depois que o backend estiver publicado, configure no projeto Vercel do frontend:
 
@@ -92,23 +104,35 @@ VITE_API_URL=https://SUA-API.onrender.com
 VITE_SOCKET_URL=https://SUA-API.onrender.com
 ```
 
-Salve as variáveis e faça um novo deploy do frontend. Verifique `GET https://SUA-API.onrender.com/` (deve responder `status: "ok"`), login, anexos e conexão Socket.IO. O Render aplica `prisma migrate deploy` antes de iniciar a nova versão.
+Salve as variáveis e faça um novo deploy do frontend. Verifique `GET
+https://SUA-API.onrender.com/` (deve responder `status: "ok"`), login, anexos e
+conexão Socket.IO.
 
 ### Banco PostgreSQL e migração de dados
 
-As migrações anteriores do SQLite foram preservadas em `backend/prisma/sqlite-migrations/`; o Render aplica a nova baseline PostgreSQL em `backend/prisma/migrations/`. O Prisma não converte automaticamente os dados do arquivo SQLite local. Se houver dados que precisem ir para produção, planeje e valide uma importação separada antes de apontar o frontend para o novo backend.
+O schema PostgreSQL inicial está versionado em
+`backend-java/src/main/resources/db/migration/`. O backend Node continua
+preservado em `backend/` apenas durante a validação; o serviço Java usa as
+mesmas tabelas e os mesmos dados.
 
-Para executar os testes, inicie o PostgreSQL local e use o banco dedicado `chatz_test` configurado em `TEST_DATABASE_URL`. `npm test` recria esse banco; nunca aponte essa variável para um banco com dados que devam ser preservados:
+Para executar os testes do Java e frontend:
 
-```bash
-cd backend
-docker compose up -d
-npm test
+```powershell
+cd backend-java
+mvn test
+cd ..\frontend
+npm run build
+npm run lint
 ```
+
+Os testes do backend Node são apenas uma referência de paridade e recriam o
+banco `chatz_test`; rode-os somente com `TEST_DATABASE_URL` apontando para um
+banco descartável cujo nome termine em `_test`.
 
 ## Autenticação
 
-O login usa JWT. As senhas são armazenadas com hash (bcryptjs) e o mesmo token autentica as chamadas HTTP e as conexões em tempo real.
+O login usa JWT. As senhas são armazenadas com BCrypt e o mesmo token autentica
+chamadas HTTP e conexões Socket.IO.
 
 ## Autor
 

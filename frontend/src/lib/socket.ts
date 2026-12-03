@@ -7,7 +7,7 @@ export function connectSocket(token: string): Socket {
     socket.disconnect();
   }
 
-  const socketUrl = import.meta.env.VITE_SOCKET_URL || 'http://localhost:3000';
+  const socketUrl = import.meta.env.VITE_SOCKET_URL || 'http://localhost:3002';
 
   socket = io(socketUrl, {
     auth: { token },

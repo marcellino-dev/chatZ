@@ -1191,7 +1191,7 @@ export function ChatWindow({ onToggleInfo, infoOpen }: Props) {
                       <div className="w-10 h-10 rounded bg-chatz-primary-light flex items-center justify-center shrink-0 overflow-hidden">
                         {pending.preview?.type === 'image' ? (
                           <img
-                            src={`${import.meta.env.VITE_API_URL || 'http://localhost:3000'}${pending.preview.url}`}
+                            src={`${import.meta.env.VITE_API_URL || ''}${pending.preview.url}`}
                             alt=""
                             className="w-full h-full object-cover"
                           />
@@ -1799,7 +1799,7 @@ function formatSize(bytes: number): string {
 
 function getStickerUrl(url: string): string {
   if (url.startsWith('http://') || url.startsWith('https://')) return url;
-  return `${import.meta.env.VITE_API_URL || 'http://localhost:3000'}${url}`;
+  return `${import.meta.env.VITE_API_URL || ''}${url}`;
 }
 
 function InfoIcon() {

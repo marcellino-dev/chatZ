@@ -39,6 +39,10 @@ let baseUrl;
 let fixture;
 
 before(async () => {
+  await prisma.tag.createMany({
+    data: ['Orçamento', 'Dúvida', 'Reclamação', 'Suporte', 'Financeiro']
+      .map((name) => ({ name })),
+  });
   const sector = await prisma.sector.create({
     data: { name: 'Testes', slug: `testes-${process.pid}` },
   });
@@ -60,7 +64,12 @@ before(async () => {
         data: { name: 'Participante inativo', role: 'AGENT', active: false, sectorId: sector.id, email: `inactive-${process.pid}@test.invalid` },
       }),
       prisma.user.create({
-        data: { name: 'Cliente', role: 'CLIENT', phone: '5511999999999' },
+        data: {
+          name: 'Cliente',
+          role: 'CLIENT',
+          email: `client-${process.pid}@test.invalid`,
+          phone: '5511999999999',
+        },
       }),
     ]);
   const ticket = await prisma.ticket.create({

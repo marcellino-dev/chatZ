@@ -1,13 +1,11 @@
 services:
   - type: web
     name: chatz-api
-    runtime: node
+    runtime: docker
     plan: 0.5c-512mb
     region: oregon
-    rootDir: backend
-    buildCommand: npm ci && npm run build
-    preDeployCommand: npx prisma migrate deploy
-    startCommand: npm start
+    dockerfilePath: ./backend-java/Dockerfile
+    dockerContext: ./backend-java
     healthCheckPath: /
     disk:
       name: chatz-uploads
@@ -20,6 +18,14 @@ services:
         fromDatabase:
           name: chatz-db
           property: connectionString
+      - key: CHTZ_PORT
+        value: 3001
+      - key: CHTZ_SOCKET_PORT
+        value: 3002
+      - key: CHTZ_UPLOADS_DIR
+        value: /var/data/uploads
+      - key: JAVA_TOOL_OPTIONS
+        value: -XX:MaxRAMPercentage=60 -XX:+UseSerialGC
       - key: JWT_SECRET
         generateValue: true
       - key: CORS_ORIGINS
