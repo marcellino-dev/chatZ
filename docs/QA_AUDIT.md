@@ -1,5 +1,7 @@
 # QA_AUDIT.md — Auditoria de Qualidade: chatZ
 
+> Auditoria histórica da implementação Node removida. A arquitetura e os resultados descritos abaixo não representam o backend Java atual.
+
 > **Data:** 2026-11-19  
 > **Auditor:** Engenheiro de QA Sênior (IA)  
 > **Etapa:** 1 — Diagnóstico Inicial

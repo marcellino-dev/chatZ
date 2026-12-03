@@ -17,10 +17,10 @@ Sistema web de atendimento ao cliente com tickets, conversas em tempo real e int
 | Camada | Tecnologias |
 |---|---|
 | Frontend | React 19, TypeScript, Vite, Tailwind CSS, Zustand, React Router, Axios, Socket.IO Client |
-| Backend principal | Java 17, Spring Boot, JDBC, Flyway, Spring Security, JWT, BCrypt, Socket.IO |
+| Backend principal | Java 17, Spring Boot 3.5, Spring Web, Spring Security, Validation, JDBC, Flyway, PostgreSQL, Netty Socket.IO, JWT HS256, BCrypt |
 | Banco de dados | PostgreSQL (chatZ e Evolution API em bancos separados) |
 | Mensageria | Evolution API (WhatsApp) com PostgreSQL via Docker Compose |
-| Qualidade | Maven/JUnit 5/Mockito, Oxlint (frontend), Node Test Runner (paridade legado) |
+| Qualidade | Maven, JUnit 5, Mockito, Oxlint (frontend) |
 
 > O PostgreSQL do `docker-compose` da pasta `evolution` é usado pela Evolution API. O backend chatZ tem seu próprio banco PostgreSQL.
 
@@ -28,8 +28,7 @@ Sistema web de atendimento ao cliente com tickets, conversas em tempo real e int
 
 ```
 chatZ/
-├── backend-java/ Backend principal Spring Boot (Domain, Application, Adapters), Flyway e Docker Compose
-├── backend/      Backend Node legado, mantido temporariamente para comparação/rollback e testes de paridade
+├── backend-java/ Backend oficial Spring Boot (Domain, Application, Adapters), Flyway e Docker Compose
 ├── frontend/     Interface React (chat, tickets, contatos, histórico, setores, usuários, configurações)
 └── evolution/    Docker Compose da Evolution API (WhatsApp)
 ```
@@ -54,10 +53,10 @@ mvn spring-boot:run
 
 Flyway cria o schema em bancos novos e aplica baseline aos bancos existentes. O
 Compose Java reutiliza o volume `backend_chatz_postgres_data`; não use
-`docker compose down -v` se quiser preservar o banco. Se o Compose Node ainda
-estiver usando a porta `5434`, pare-o sem remover o volume antes de iniciar o
-Compose Java. Revise `.env`, especialmente `DATABASE_URL`, `JWT_SECRET` e a
-chave da Evolution.
+`docker compose down -v` se quiser preservar o banco. Se ainda houver um
+container PostgreSQL antigo usando a porta `5434`, pare-o sem remover o volume
+antes de iniciar o Compose Java. Revise `.env`, especialmente `DATABASE_URL`,
+`JWT_SECRET` e a chave da Evolution.
 
 ### 2. Frontend
 
@@ -111,23 +110,18 @@ conexão Socket.IO.
 ### Banco PostgreSQL e migração de dados
 
 O schema PostgreSQL inicial está versionado em
-`backend-java/src/main/resources/db/migration/`. O backend Node continua
-preservado em `backend/` apenas durante a validação; o serviço Java usa as
-mesmas tabelas e os mesmos dados.
+`backend-java/src/main/resources/db/migration/`. O backend Java usa o schema e
+os dados PostgreSQL existentes.
 
-Para executar os testes do Java e frontend:
+Para validar o backend Java e o frontend:
 
 ```powershell
 cd backend-java
-mvn test
+mvn clean verify
 cd ..\frontend
 npm run build
 npm run lint
 ```
-
-Os testes do backend Node são apenas uma referência de paridade e recriam o
-banco `chatz_test`; rode-os somente com `TEST_DATABASE_URL` apontando para um
-banco descartável cujo nome termine em `_test`.
 
 ## Autenticação
 

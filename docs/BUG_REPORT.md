@@ -1,5 +1,7 @@
 # BUG_REPORT.md — Relatório de Bugs: chatZ
 
+> Relatório histórico da implementação Node removida. Não descreve o backend Java atual; valide qualquer item antes de tratá-lo como bug vigente.
+
 > **Data:** 2026-11-19  
 > **Versão:** 0.1.0  
 > **Status:** Em análise — bugs identificados por análise estática  

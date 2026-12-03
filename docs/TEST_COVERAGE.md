@@ -1,5 +1,7 @@
 # TEST_COVERAGE.md — Cobertura de Testes: chatZ
 
+> Relatório histórico de cobertura da implementação Node removida. Os comandos e estimativas abaixo não se aplicam ao backend Java atual.
+
 > **Data:** 2026-11-19  
 > **Versão:** 0.1.0  
 > **Auditor:** Engenheiro de QA (IA)

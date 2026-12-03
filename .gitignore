@@ -21,7 +21,6 @@ out/
 # VARIÁVEIS DE AMBIENTE
 # ==========================
 .env*
-!backend/.env.example
 !backend-java/.env.example
 # ==========================
 # LOGS

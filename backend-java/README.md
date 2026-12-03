@@ -1,8 +1,6 @@
 # chatZ Java backend
 
-Este é o backend-alvo em Java/Spring Boot. O backend Node em `backend/` fica
-preservado temporariamente para comparação e rollback; não o remova até concluir
-a validação do frontend, banco, Socket.IO e Evolution no seu ambiente.
+Este é o backend oficial do chatZ em Java/Spring Boot.
 
 ## Requisitos
 
@@ -34,8 +32,7 @@ mvn spring-boot:run
 O frontend usa por padrão o proxy Vite para a API Java na porta `3001`, os
 uploads no mesmo backend e Socket.IO na porta `3002`. Configure
 `VITE_API_URL` e `VITE_SOCKET_URL` apenas quando os serviços estiverem em
-outros endereços. `CHTZ_PORT` sobrepõe `PORT` para evitar conflito com a API
-Node enquanto ambas estiverem em execução.
+outros endereços. `CHTZ_PORT` sobrepõe `PORT` e define a porta da API Java.
 O Compose Java reutiliza o volume `backend_chatz_postgres_data` para preservar
 o banco atual, e o cria se ainda não existir. Ao trocar o container PostgreSQL
 antigo, pare-o sem `-v`; nunca remova o volume se quiser manter os dados.
@@ -90,11 +87,10 @@ As rotas preservam JWT HS256, BCrypt e o schema PostgreSQL existente. Tickets
 incluem filtros, autorização, atribuição, participantes, notas, etiquetas e
 transferências; mensagens e recibos de leitura são persistidos. O webhook
 Evolution processa mensagens de texto e mídia, e o Socket.IO valida JWT e
-permissões de salas. O módulo Node `knowledgeBase` não possui arquivos nem
-rotas montadas e não é utilizado pelo frontend ou pelo fluxo atual do bot.
+permissões de salas. A integração futura com outros canais, como Instagram,
+não faz parte do escopo implementado nesta versão.
 
 Uploads existentes foram copiados para `backend-java/uploads/`, diretório local
-ignorado pelo Git. Confirme a cópia e mantenha backup antes de apagar `backend/`;
-esse diretório também contém a configuração Docker/PostgreSQL e dados legados.
-O teste automatizado não envia mensagens reais ao WhatsApp: faça um teste
-controlado no seu aparelho após o cutover.
+ignorado pelo Git. Mantenha backup desse diretório e do volume PostgreSQL.
+O fluxo de mensagens reais foi validado manualmente no ambiente conectado à
+Evolution; a suíte automatizada não envia mensagens ao WhatsApp.
